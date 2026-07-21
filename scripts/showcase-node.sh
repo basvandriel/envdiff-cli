@@ -30,16 +30,15 @@ FAILED=0
 run_diff_scenario() {
   local name="$1" expected="$2" old="$3" new="$4"
 
-  local output
-  output="$(envdiff diff "$old" "$new" --format json)"
+  envdiff diff "$old" "$new"
+
   local actual
-  actual="$(echo "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["has_drift"])')"
+  actual="$(envdiff diff "$old" "$new" --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["has_drift"])')"
 
   if [ "$actual" = "$expected" ]; then
     echo "PASS  $name (has_drift=$actual, expected $expected)"
   else
     echo "FAIL  $name (has_drift=$actual, expected $expected)"
-    echo "$output"
     FAILED=1
   fi
 }
