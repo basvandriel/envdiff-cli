@@ -1,0 +1,1 @@
+The problem is that for CI/CD pipelines you get alot of 'envirnoment drift'. This can turn into flaky tests or alot of digging what is actually wrong. Often, dependencies are often not defined clearly.
