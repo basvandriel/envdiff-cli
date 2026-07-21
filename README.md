@@ -41,6 +41,14 @@ Validated empirically, not assumed:
 
 **Overall pattern**: syft is unconditionally solid for enumerating what's *actually installed*, in any ecosystem it supports. For what a lockfile *declares should be there*, it's shallower than a dedicated parser — four separate gaps found for `uv.lock` alone. Prefer `syft:` freely for the installed side of a comparison; prefer the native `lockfile` source over `syft:uv.lock` for the declared side when precision matters.
 
+## Language support beyond Python
+
+`syft:` sources are genuinely multi-language, verified (not assumed) against real npm and Cargo projects, not just Python:
+
+- **Node/npm**: `syft:<dir>` scans real, `npm install`-ed `node_modules` directly (no lockfile required) *and* `package-lock.json`. One gap found and fixed: syft's default "directory" scan profile doesn't include `javascript-package-cataloger` (the one that reads actually-installed `node_modules/*`) — it's tagged `image, installed`, not `directory`, unlike Python's `python-installed-package-cataloger` which is tagged `directory` and works out of the box. `envdiff` explicitly requests it (`syft_collector.py`) so installed-vs-locked drift works the same way it does for Python.
+- **Rust/Cargo**: `syft:<dir>` reads `Cargo.lock` cleanly with no code changes needed. Rust has no per-project "installed" directory analogous to a venv or `node_modules` (crates compile from a global registry cache) — so the meaningful comparison is `Cargo.lock` across two points in time (e.g. a saved baseline vs. today), not installed-vs-locked.
+- Neither gets the Python-specific glue (PEP 508 marker evaluation, dev-dependency handling) — that logic is `uv.lock`-specific by construction. An npm/Cargo equivalent of those Python-only fixes hasn't been needed yet because neither showcase has hit the same failure mode.
+
 ## Requirements
 
 - Python >= 3.13
@@ -48,5 +56,5 @@ Validated empirically, not assumed:
 
 ## Testing
 
-- `uv run pytest` — unit + CLI tests. Syft-backed tests auto-skip if `syft` isn't on `PATH`.
-- `scripts/showcase-python.sh` — builds several real `uv`-managed Python projects at runtime (clean, package drift, lockfile-sync drift, syft-backed check) and asserts `envdiff` produces the right exit code for each. Requires `envdiff` on `PATH` as a standalone command (not `uv run envdiff`), since it's meant to catch bugs that only show up when envdiff runs against a project other than itself — which is how `.github/workflows/ci.yml`'s `showcase-python` job runs it.
+- `uv run pytest` — unit + CLI tests. Syft-backed tests auto-skip if `syft` isn't on `PATH`; one Node-specific regression test also skips if `npm` isn't on `PATH`.
+- `scripts/showcase-{python,node,rust}.sh` — each builds real projects at runtime with the language's own tooling (`uv`, `npm`, `cargo` — no canned fixtures) and asserts `envdiff` produces the right result for a clean case and a drift case. They're meant to catch bugs that only show up when envdiff runs against a project *other than itself*, which unit tests can't (see the venv-detection and editable-vs-virtual-root fixes in git history — both were found this way). Each requires `envdiff` on `PATH` as a standalone command (not `uv run envdiff`). Run via the `showcase` matrix job (python/node/rust) in `.github/workflows/ci.yml`.

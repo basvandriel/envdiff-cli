@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 requires_syft = pytest.mark.skipif(shutil.which("syft") is None, reason="syft not installed")
+requires_npm = pytest.mark.skipif(shutil.which("npm") is None, reason="npm not installed")
 
 SAMPLE_UV_LOCK = """\
 version = 1

@@ -10,6 +10,16 @@ from .collectors import PackageInfo
 
 _UV_LOCK_METADATA_TYPE = "python-uv-lock-entry"
 
+# syft's default "directory" scan profile doesn't include every ecosystem's
+# "installed" cataloger — python-installed-package-cataloger is tagged
+# `directory` (so `syft .venv` works out of the box), but
+# javascript-package-cataloger (reads actually-installed node_modules/*,
+# as opposed to package-lock.json) is tagged only `image, installed` and is
+# silently skipped on a plain directory scan unless added explicitly.
+# Verified: without this, scanning a real npm-installed node_modules/
+# directory (no lockfile) returns zero artifacts.
+_EXTRA_CATALOGERS = ["+javascript-package-cataloger"]
+
 
 def is_available() -> bool:
     return shutil.which("syft") is not None
@@ -22,7 +32,7 @@ def _run_syft(target: str) -> dict:
         )
 
     result = subprocess.run(
-        ["syft", target, "-o", "json"],
+        ["syft", target, "-o", "json", "--select-catalogers", ",".join(_EXTRA_CATALOGERS)],
         capture_output=True,
         text=True,
     )

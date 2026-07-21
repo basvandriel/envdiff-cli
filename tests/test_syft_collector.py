@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
-from conftest import requires_syft, write_node_lockfile
+from conftest import requires_npm, requires_syft, write_node_lockfile
 
 from envdiff.syft_collector import collect_from_target
 
@@ -48,3 +49,31 @@ def test_node_lockfile_version_drift_detected(tmp_path: Path) -> None:
     new_packages = {p.name.lower(): p.version for p in collect_from_target(str(new_dir))}
 
     assert old_packages["lodash"] != new_packages["lodash"]
+
+
+@requires_syft
+@requires_npm
+def test_real_npm_install_detected_without_lockfile(tmp_path: Path) -> None:
+    # Regression test: syft's default "directory" scan profile doesn't
+    # include javascript-package-cataloger (tagged only image/installed, not
+    # directory) the way it does for Python's installed-package cataloger.
+    # Verified empirically: without --select-catalogers
+    # +javascript-package-cataloger in syft_collector.py, this returned zero
+    # artifacts despite a real, fully `npm install`-ed node_modules present.
+    subprocess.run(
+        ["npm", "init", "-y"], cwd=tmp_path, check=True, capture_output=True
+    )
+    subprocess.run(
+        ["npm", "install", "lodash@4.17.21", "--silent"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / "package-lock.json").unlink()  # force reliance on the installed cataloger
+
+    packages = collect_from_target(str(tmp_path))
+    by_name = {p.name.lower(): p for p in packages}
+
+    assert "lodash" in by_name
+    assert by_name["lodash"].version == "4.17.21"
+    assert by_name["lodash"].ecosystem == "npm"

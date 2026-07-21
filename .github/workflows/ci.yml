@@ -58,9 +58,19 @@ jobs:
           # wiring) without depending on dev-dependency visibility.
           uv run envdiff diff syft:.venv syft:.venv
 
-  showcase-python:
-    name: Showcase - multiple Python project scenarios
+  showcase:
+    name: Showcase - ${{ matrix.language }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            script: scripts/showcase-python.sh
+          - language: node
+            script: scripts/showcase-node.sh
+          - language: rust
+            script: scripts/showcase-rust.sh
     steps:
       - uses: actions/checkout@v4
 
@@ -80,5 +90,7 @@ jobs:
       - name: Put envdiff on PATH as a standalone command
         run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Run showcase across real, freshly-built Python/uv projects
-        run: bash scripts/showcase-python.sh
+      # node/npm and cargo/rustc ship preinstalled on ubuntu-latest runners;
+      # no separate toolchain setup needed for the node/rust showcases.
+      - name: Run showcase across real, freshly-built ${{ matrix.language }} projects
+        run: bash ${{ matrix.script }}
