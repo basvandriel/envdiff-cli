@@ -143,10 +143,10 @@ def diff(
 
 @main.command()
 @click.option(
-    "--baseline",
+    "--expected",
     default="lockfile",
     show_default=True,
-    help="Baseline ('expected') to compare against: 'lockfile', a snapshot file path, or 'syft:<target>'.",
+    help="Expected state to compare against: 'lockfile', a snapshot file path, or 'syft:<target>'.",
 )
 @click.option(
     "--actual",
@@ -175,29 +175,29 @@ def diff(
 )
 @_env_options
 def check(
-    baseline: str,
+    expected: str,
     actual: str,
     fail_on: str,
     fmt: str,
     include_env: bool,
     env_allow: str | None,
 ) -> None:
-    """Compare an 'actual' environment against a baseline and exit non-zero on drift.
+    """Compare an 'actual' environment against an 'expected' one and exit non-zero on drift.
 
-    Intended for CI gating, e.g. `envdiff check --baseline lockfile` (defaults
+    Intended for CI gating, e.g. `envdiff check --expected lockfile` (defaults
     --actual to 'env', the running Python environment). For non-Python
     ecosystems, both sides need to be 'syft:<target>', e.g.
-    `envdiff check --baseline syft:package-lock.json --actual syft:.`
+    `envdiff check --expected syft:package-lock.json --actual syft:.`
     """
     allow = _parse_env_allow(env_allow)
-    baseline_snap = _resolve(baseline, include_env=include_env, env_allow=allow)
+    expected_snap = _resolve(expected, include_env=include_env, env_allow=allow)
     current_snap = _resolve(actual, include_env=include_env, env_allow=allow)
-    result = diff_snapshots(baseline_snap, current_snap)
+    result = diff_snapshots(expected_snap, current_snap)
 
     if fmt == "json":
         click.echo(render_json(result))
     else:
-        render_table(result, baseline_snap.label, current_snap.label)
+        render_table(result, expected_snap.label, current_snap.label)
 
     threshold = _THRESHOLD[fail_on]
     triggering = [

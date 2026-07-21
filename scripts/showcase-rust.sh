@@ -7,7 +7,7 @@
 #
 # `envdiff diff` always exits 0 (read-only report); those scenarios assert
 # on the `has_drift` field in --format json output. `envdiff check` is the
-# actual CI-gating command and needs both --baseline and --actual set to a
+# actual CI-gating command and needs both --expected and --actual set to a
 # `syft:` source for a non-Python project (see showcase-node.sh / the
 # --actual option in cli.py for why).
 set -euo pipefail
@@ -47,12 +47,12 @@ run_diff_scenario() {
   fi
 }
 
-# run_check_scenario NAME EXPECTED_EXIT BASELINE ACTUAL
+# run_check_scenario NAME EXPECTED_EXIT EXPECTED_SOURCE ACTUAL
 run_check_scenario() {
-  local name="$1" expected="$2" baseline="$3" actual_target="$4"
+  local name="$1" expected="$2" expected_source="$3" actual_target="$4"
 
   set +e
-  envdiff check --baseline "$baseline" --actual "$actual_target"
+  envdiff check --expected "$expected_source" --actual "$actual_target"
   local actual_exit=$?
   set -e
 
@@ -75,13 +75,13 @@ run_diff_scenario "clean: project vs itself" "False" \
   "syft:$PROJECT_DIR" "syft:$PROJECT_DIR"
 
 echo
-echo "== Scenario 2: dependency version changed since a saved baseline =="
-BASELINE_DIR="$WORKDIR/baseline"
-mkdir -p "$BASELINE_DIR"
-cp "$PROJECT_DIR/Cargo.lock" "$BASELINE_DIR/Cargo.lock"
+echo "== Scenario 2: dependency version changed since a saved expected state =="
+EXPECTED_DIR="$WORKDIR/expected"
+mkdir -p "$EXPECTED_DIR"
+cp "$PROJECT_DIR/Cargo.lock" "$EXPECTED_DIR/Cargo.lock"
 # Downgrade the locked serde version in the "current" copy directly — this
 # is the same real-world scenario as the Node/Python showcases: today's
-# resolved state no longer matches a previously saved baseline.
+# resolved state no longer matches a previously saved expected state.
 python3 - "$PROJECT_DIR/Cargo.lock" <<'PYEOF'
 import re
 import sys
@@ -97,15 +97,15 @@ text = re.sub(
 open(path, "w").write(text)
 PYEOF
 
-run_diff_scenario "drift: today's Cargo.lock vs saved baseline" "True" \
-  "syft:$BASELINE_DIR" "syft:$PROJECT_DIR"
+run_diff_scenario "drift: today's Cargo.lock vs saved expected state" "True" \
+  "syft:$EXPECTED_DIR" "syft:$PROJECT_DIR"
 
 echo
 echo "== Scenario 3: envdiff check (real CI-gating exit codes, not just diff) =="
-run_check_scenario "clean: check --baseline/--actual both syft:" 0 \
-  "syft:$BASELINE_DIR" "syft:$BASELINE_DIR"
-run_check_scenario "drift: check --baseline/--actual both syft:" 1 \
-  "syft:$BASELINE_DIR" "syft:$PROJECT_DIR"
+run_check_scenario "clean: check --expected/--actual both syft:" 0 \
+  "syft:$EXPECTED_DIR" "syft:$EXPECTED_DIR"
+run_check_scenario "drift: check --expected/--actual both syft:" 1 \
+  "syft:$EXPECTED_DIR" "syft:$PROJECT_DIR"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

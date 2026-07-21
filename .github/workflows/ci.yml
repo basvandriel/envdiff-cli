@@ -51,7 +51,7 @@ jobs:
           # Native path: full drift check, including dev-dependencies (uv.lock's
           # dev-dependency group isn't visible to syft's cataloger, so this
           # specific check has to stay on the native lockfile parser).
-          uv run envdiff check --baseline lockfile
+          uv run envdiff check --expected lockfile
           uv run envdiff lockfile-sync
           # syft path: self-diff proves the syft integration runs end-to-end
           # in a real CI environment (subprocess call, JSON parsing, CLI

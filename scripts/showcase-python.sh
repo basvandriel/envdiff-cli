@@ -38,7 +38,7 @@ echo "== Scenario 1: clean project (no drift) =="
 CLEAN_DIR="$WORKDIR/clean"
 uv init --quiet --name showcase-clean --python 3.13 "$CLEAN_DIR"
 (cd "$CLEAN_DIR" && uv add --quiet click && uv sync --quiet)
-run_scenario "clean: check --baseline lockfile" 0 -- bash -c "cd '$CLEAN_DIR' && envdiff check --baseline lockfile"
+run_scenario "clean: check --expected lockfile" 0 -- bash -c "cd '$CLEAN_DIR' && envdiff check --expected lockfile"
 
 echo
 echo "== Scenario 2: package drift (installed version manually overridden) =="
@@ -46,7 +46,7 @@ DRIFT_DIR="$WORKDIR/drift"
 uv init --quiet --name showcase-drift --python 3.13 "$DRIFT_DIR"
 (cd "$DRIFT_DIR" && uv add --quiet click && uv sync --quiet)
 (cd "$DRIFT_DIR" && uv pip install --quiet "click==8.1.7")
-run_scenario "drift: check --baseline lockfile" 1 -- bash -c "cd '$DRIFT_DIR' && envdiff check --baseline lockfile"
+run_scenario "drift: check --expected lockfile" 1 -- bash -c "cd '$DRIFT_DIR' && envdiff check --expected lockfile"
 
 echo
 echo "== Scenario 3: lockfile-sync drift (constraint edited without re-locking) =="
@@ -59,7 +59,7 @@ run_scenario "lockfile-sync: drift detected" 1 -- bash -c "cd '$SYNC_DIR' && env
 if command -v syft >/dev/null 2>&1; then
   echo
   echo "== Scenario 4: syft-backed check on the clean project =="
-  run_scenario "clean: check --baseline syft:uv.lock" 0 -- bash -c "cd '$CLEAN_DIR' && envdiff check --baseline syft:uv.lock"
+  run_scenario "clean: check --expected syft:uv.lock" 0 -- bash -c "cd '$CLEAN_DIR' && envdiff check --expected syft:uv.lock"
 else
   echo
   echo "== Scenario 4 skipped: syft not installed =="

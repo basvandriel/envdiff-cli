@@ -32,11 +32,11 @@ instead of during an incident retro.
 ```
 envdiff snapshot [--label NAME] [-o FILE] [--include-env] [--env-allow NAMES]
 envdiff diff OLD NEW [--format table|json]
-envdiff check [--baseline lockfile|FILE|syft:TARGET] [--actual env|FILE|syft:TARGET] [--fail-on any|major|minor|patch]
+envdiff check [--expected lockfile|FILE|syft:TARGET] [--actual env|FILE|syft:TARGET] [--fail-on any|major|minor|patch]
 envdiff lockfile-sync [--pyproject FILE] [--lockfile FILE]
 ```
 
-`OLD`/`NEW`/`--baseline`/`--actual` accept:
+`OLD`/`NEW`/`--expected`/`--actual` accept:
 - a snapshot JSON file (from `envdiff snapshot`)
 - `env` — capture the live environment (default for `--actual`; only makes sense for a Python project)
 - `lockfile` — parse `./uv.lock` directly (fast, no external tools)
@@ -103,7 +103,7 @@ jobs:
 
       # expected: uv.lock's resolved versions == what's actually installed
       - name: Verify installed environment matches the lockfile
-        run: uv run envdiff check --baseline lockfile --fail-on any
+        run: uv run envdiff check --expected lockfile --fail-on any
 ```
 
 Both steps fail the job (non-zero exit) the moment either kind of drift
@@ -140,12 +140,12 @@ jobs:
         with:
           name: expected-env
       - name: Fail if the deploy environment drifted from what was built
-        run: uv run envdiff check --baseline expected.json --fail-on major
+        run: uv run envdiff check --expected expected.json --fail-on major
 ```
 
 **3. Non-Python projects (npm, Cargo, ...) — both sides have to be `syft:`.**
 
-`check` has two sides: `--baseline` ("expected") and `--actual`. `--actual`
+`check` has two sides: `--expected` and `--actual`. `--actual`
 defaults to `env`, which uses the native Python collector — correct for a
 Python project, but meaningless for an npm or Cargo one, since it would
 silently diff against whatever unrelated Python happens to be on the
@@ -158,20 +158,20 @@ steps:
   - uses: actions/checkout@v4
   - run: npm ci
   - name: Verify installed node_modules matches package-lock.json
-    run: envdiff check --baseline syft:package-lock.json --actual syft:.
+    run: envdiff check --expected syft:package-lock.json --actual syft:.
 ```
 
 ```yaml
 # Cargo project — no per-project "installed" state to check against, so
-# compare today's Cargo.lock against a saved baseline instead (same
+# compare today's Cargo.lock against a saved expected state instead (same
 # artifact-passing pattern as example 2)
 steps:
   - uses: actions/checkout@v4
   - uses: actions/download-artifact@v4
     with:
       name: expected-cargo-lock
-  - name: Fail if Cargo.lock drifted from the saved baseline
-    run: envdiff check --baseline syft:expected/Cargo.lock --actual syft:.
+  - name: Fail if Cargo.lock drifted from the saved expected state
+    run: envdiff check --expected syft:expected/Cargo.lock --actual syft:.
 ```
 
 Verified against real `npm install`/`cargo add` projects, not just
@@ -179,7 +179,7 @@ described — see `scripts/showcase-node.sh` and `scripts/showcase-rust.sh`.
 
 ## What gets compared
 
-- **Package versions** — installed vs. locked/baseline, with added/removed/changed and semver bump classification (major/minor/patch).
+- **Package versions** — installed vs. locked/expected, with added/removed/changed and semver bump classification (major/minor/patch).
 - **`pyproject.toml` ↔ `uv.lock` sync** (`lockfile-sync`) — catches editing a version constraint without re-running `uv lock`.
 - **Python version and platform** (OS/arch).
 - **Environment variables** — opt-in only (`--include-env`), redacted by name pattern (`SECRET`/`TOKEN`/`PASSWORD`/`KEY`/`CREDENTIAL`) even when included, since snapshots are meant to be shareable CI artifacts.
@@ -202,7 +202,7 @@ Validated empirically, not assumed:
 `syft:` sources are genuinely multi-language, verified (not assumed) against real npm and Cargo projects, not just Python:
 
 - **Node/npm**: `syft:<dir>` scans real, `npm install`-ed `node_modules` directly (no lockfile required) *and* `package-lock.json`. One gap found and fixed: syft's default "directory" scan profile doesn't include `javascript-package-cataloger` (the one that reads actually-installed `node_modules/*`) — it's tagged `image, installed`, not `directory`, unlike Python's `python-installed-package-cataloger` which is tagged `directory` and works out of the box. `envdiff` explicitly requests it (`syft_collector.py`) so installed-vs-locked drift works the same way it does for Python.
-- **Rust/Cargo**: `syft:<dir>` reads `Cargo.lock` cleanly with no code changes needed. Rust has no per-project "installed" directory analogous to a venv or `node_modules` (crates compile from a global registry cache) — so the meaningful comparison is `Cargo.lock` across two points in time (e.g. a saved baseline vs. today), not installed-vs-locked.
+- **Rust/Cargo**: `syft:<dir>` reads `Cargo.lock` cleanly with no code changes needed. Rust has no per-project "installed" directory analogous to a venv or `node_modules` (crates compile from a global registry cache) — so the meaningful comparison is `Cargo.lock` across two points in time (e.g. a saved expected state vs. today), not installed-vs-locked.
 - Neither gets the Python-specific glue (PEP 508 marker evaluation, dev-dependency handling) — that logic is `uv.lock`-specific by construction. An npm/Cargo equivalent of those Python-only fixes hasn't been needed yet because neither showcase has hit the same failure mode.
 
 ## Requirements

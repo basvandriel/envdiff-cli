@@ -69,7 +69,7 @@ def test_check_clean_exits_zero(tmp_path: Path) -> None:
     snap_file = tmp_path / "snap.json"
     runner.invoke(main, ["snapshot", "-o", str(snap_file)])
 
-    result = runner.invoke(main, ["check", "--baseline", str(snap_file)])
+    result = runner.invoke(main, ["check", "--expected", str(snap_file)])
     assert result.exit_code == 0
 
 
@@ -84,13 +84,13 @@ def test_check_drift_exits_one(tmp_path: Path) -> None:
             p["version"] = "0.0.1"
     snap_file.write_text(json.dumps(data))
 
-    result = runner.invoke(main, ["check", "--baseline", str(snap_file)])
+    result = runner.invoke(main, ["check", "--expected", str(snap_file)])
     assert result.exit_code == 1
 
 
-def test_check_missing_baseline_exits_two(tmp_path: Path) -> None:
+def test_check_missing_expected_exits_two(tmp_path: Path) -> None:
     runner = CliRunner()
-    result = runner.invoke(main, ["check", "--baseline", str(tmp_path / "nope.json")])
+    result = runner.invoke(main, ["check", "--expected", str(tmp_path / "nope.json")])
     assert result.exit_code == 2
 
 
@@ -148,27 +148,27 @@ def test_syft_source_detects_version_drift(tmp_path: Path) -> None:
 def test_check_actual_option_gates_on_non_python_source(tmp_path: Path) -> None:
     # Regression test: `check`'s "actual" side used to be hardcoded to the
     # native Python collector (Snapshot.capture()), which made CI gating
-    # meaningless for non-Python projects — --baseline could point at an npm
+    # meaningless for non-Python projects — --expected could point at an npm
     # lockfile, but --actual would silently compare against whatever Python
     # environment happened to be on the runner. --actual now goes through
-    # the same _resolve() as --baseline, so both sides can be `syft:`.
-    baseline_dir = tmp_path / "baseline"
+    # the same _resolve() as --expected, so both sides can be `syft:`.
+    expected_dir = tmp_path / "expected"
     actual_dir = tmp_path / "actual"
-    baseline_dir.mkdir()
+    expected_dir.mkdir()
     actual_dir.mkdir()
-    write_node_lockfile(baseline_dir, lodash_version="4.17.21")
+    write_node_lockfile(expected_dir, lodash_version="4.17.21")
     write_node_lockfile(actual_dir, lodash_version="4.17.21")
 
     runner = CliRunner()
     clean_result = runner.invoke(
         main,
-        ["check", "--baseline", f"syft:{baseline_dir}", "--actual", f"syft:{actual_dir}"],
+        ["check", "--expected", f"syft:{expected_dir}", "--actual", f"syft:{actual_dir}"],
     )
     assert clean_result.exit_code == 0
 
     write_node_lockfile(actual_dir, lodash_version="4.16.0")
     drift_result = runner.invoke(
         main,
-        ["check", "--baseline", f"syft:{baseline_dir}", "--actual", f"syft:{actual_dir}"],
+        ["check", "--expected", f"syft:{expected_dir}", "--actual", f"syft:{actual_dir}"],
     )
     assert drift_result.exit_code == 1
