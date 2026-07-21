@@ -142,3 +142,33 @@ def test_syft_source_detects_version_drift(tmp_path: Path) -> None:
     assert payload["has_drift"] is True
     lodash = [p for p in payload["packages"] if p["name"] == "lodash"]
     assert lodash and lodash[0]["change"] == "changed"
+
+
+@requires_syft
+def test_check_actual_option_gates_on_non_python_source(tmp_path: Path) -> None:
+    # Regression test: `check`'s "actual" side used to be hardcoded to the
+    # native Python collector (Snapshot.capture()), which made CI gating
+    # meaningless for non-Python projects — --baseline could point at an npm
+    # lockfile, but --actual would silently compare against whatever Python
+    # environment happened to be on the runner. --actual now goes through
+    # the same _resolve() as --baseline, so both sides can be `syft:`.
+    baseline_dir = tmp_path / "baseline"
+    actual_dir = tmp_path / "actual"
+    baseline_dir.mkdir()
+    actual_dir.mkdir()
+    write_node_lockfile(baseline_dir, lodash_version="4.17.21")
+    write_node_lockfile(actual_dir, lodash_version="4.17.21")
+
+    runner = CliRunner()
+    clean_result = runner.invoke(
+        main,
+        ["check", "--baseline", f"syft:{baseline_dir}", "--actual", f"syft:{actual_dir}"],
+    )
+    assert clean_result.exit_code == 0
+
+    write_node_lockfile(actual_dir, lodash_version="4.16.0")
+    drift_result = runner.invoke(
+        main,
+        ["check", "--baseline", f"syft:{baseline_dir}", "--actual", f"syft:{actual_dir}"],
+    )
+    assert drift_result.exit_code == 1

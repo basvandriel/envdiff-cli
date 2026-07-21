@@ -5,8 +5,11 @@
 # materialized per-project — so the meaningful comparison is Cargo.lock
 # across two points in time, e.g. before/after a dependency bump.
 #
-# `envdiff diff` always exits 0 (read-only report); scenarios assert on the
-# `has_drift` field in --format json output, same as showcase-node.sh.
+# `envdiff diff` always exits 0 (read-only report); those scenarios assert
+# on the `has_drift` field in --format json output. `envdiff check` is the
+# actual CI-gating command and needs both --baseline and --actual set to a
+# `syft:` source for a non-Python project (see showcase-node.sh / the
+# --actual option in cli.py for why).
 set -euo pipefail
 
 if ! command -v envdiff >/dev/null 2>&1; then
@@ -40,6 +43,23 @@ run_diff_scenario() {
     echo "PASS  $name (has_drift=$actual, expected $expected)"
   else
     echo "FAIL  $name (has_drift=$actual, expected $expected)"
+    FAILED=1
+  fi
+}
+
+# run_check_scenario NAME EXPECTED_EXIT BASELINE ACTUAL
+run_check_scenario() {
+  local name="$1" expected="$2" baseline="$3" actual_target="$4"
+
+  set +e
+  envdiff check --baseline "$baseline" --actual "$actual_target"
+  local actual_exit=$?
+  set -e
+
+  if [ "$actual_exit" -eq "$expected" ]; then
+    echo "PASS  $name (exit $actual_exit, expected $expected)"
+  else
+    echo "FAIL  $name (exit $actual_exit, expected $expected)"
     FAILED=1
   fi
 }
@@ -78,6 +98,13 @@ open(path, "w").write(text)
 PYEOF
 
 run_diff_scenario "drift: today's Cargo.lock vs saved baseline" "True" \
+  "syft:$BASELINE_DIR" "syft:$PROJECT_DIR"
+
+echo
+echo "== Scenario 3: envdiff check (real CI-gating exit codes, not just diff) =="
+run_check_scenario "clean: check --baseline/--actual both syft:" 0 \
+  "syft:$BASELINE_DIR" "syft:$BASELINE_DIR"
+run_check_scenario "drift: check --baseline/--actual both syft:" 1 \
   "syft:$BASELINE_DIR" "syft:$PROJECT_DIR"
 
 echo

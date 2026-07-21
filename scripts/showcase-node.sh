@@ -3,9 +3,12 @@
 # Mirrors showcase-python.sh's structure but for the npm ecosystem: real
 # `npm install`, real node_modules, no canned fixtures.
 #
-# Note: `envdiff diff` always exits 0 (it's a read-only report, unlike
-# `envdiff check` which is the CI-gating command) — so scenarios here assert
-# on the `has_drift` field in --format json output, not the exit code.
+# `envdiff diff` always exits 0 (it's a read-only report) — those scenarios
+# assert on the `has_drift` field in --format json output instead. `envdiff
+# check` is the actual CI-gating command and needs both --baseline and
+# --actual set to a `syft:` source for a non-Python project — its "actual"
+# side used to be hardcoded to the native Python collector, which made
+# gating meaningless for npm (see the --actual option in cli.py).
 set -euo pipefail
 
 if ! command -v envdiff >/dev/null 2>&1; then
@@ -43,6 +46,23 @@ run_diff_scenario() {
   fi
 }
 
+# run_check_scenario NAME EXPECTED_EXIT BASELINE ACTUAL
+run_check_scenario() {
+  local name="$1" expected="$2" baseline="$3" actual_target="$4"
+
+  set +e
+  envdiff check --baseline "$baseline" --actual "$actual_target"
+  local actual_exit=$?
+  set -e
+
+  if [ "$actual_exit" -eq "$expected" ]; then
+    echo "PASS  $name (exit $actual_exit, expected $expected)"
+  else
+    echo "FAIL  $name (exit $actual_exit, expected $expected)"
+    FAILED=1
+  fi
+}
+
 echo "== Scenario 1: clean project (installed matches lockfile) =="
 CLEAN_DIR="$WORKDIR/clean"
 mkdir -p "$CLEAN_DIR"
@@ -62,6 +82,13 @@ mkdir -p "$DRIFT_DIR" "$BASELINE_DIR"
 cp "$DRIFT_DIR/package-lock.json" "$BASELINE_DIR/package-lock.json"
 (cd "$DRIFT_DIR" && npm install lodash@4.16.0 --silent >/dev/null)
 run_diff_scenario "drift: today's state vs yesterday's baseline" "True" \
+  "syft:$BASELINE_DIR" "syft:$DRIFT_DIR"
+
+echo
+echo "== Scenario 3: envdiff check (real CI-gating exit codes, not just diff) =="
+run_check_scenario "clean: check --baseline/--actual both syft:" 0 \
+  "syft:$CLEAN_DIR/package-lock.json" "syft:$CLEAN_DIR"
+run_check_scenario "drift: check --baseline/--actual both syft:" 1 \
   "syft:$BASELINE_DIR" "syft:$DRIFT_DIR"
 
 echo

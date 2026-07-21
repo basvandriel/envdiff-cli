@@ -32,13 +32,13 @@ instead of during an incident retro.
 ```
 envdiff snapshot [--label NAME] [-o FILE] [--include-env] [--env-allow NAMES]
 envdiff diff OLD NEW [--format table|json]
-envdiff check [--baseline lockfile|FILE|syft:TARGET] [--fail-on any|major|minor|patch]
+envdiff check [--baseline lockfile|FILE|syft:TARGET] [--actual env|FILE|syft:TARGET] [--fail-on any|major|minor|patch]
 envdiff lockfile-sync [--pyproject FILE] [--lockfile FILE]
 ```
 
-`OLD`/`NEW`/`--baseline` accept:
+`OLD`/`NEW`/`--baseline`/`--actual` accept:
 - a snapshot JSON file (from `envdiff snapshot`)
-- `env` — capture the live environment
+- `env` — capture the live environment (default for `--actual`; only makes sense for a Python project)
 - `lockfile` — parse `./uv.lock` directly (fast, no external tools)
 - `syft:<target>` — scan a directory, file, or image via [syft](https://github.com/anchore/syft) (`syft` must be on `PATH`); works for any ecosystem syft supports (npm, cargo, gem, go, apt/dpkg/rpm, ...), not just Python
 
@@ -143,9 +143,39 @@ jobs:
         run: uv run envdiff check --baseline expected.json --fail-on major
 ```
 
-Swap `--baseline expected.json` for `--baseline syft:some-image:tag` to
-compare against a built container image instead of a snapshot file — the
-same "expected vs. actual" pattern works there too.
+**3. Non-Python projects (npm, Cargo, ...) — both sides have to be `syft:`.**
+
+`check` has two sides: `--baseline` ("expected") and `--actual`. `--actual`
+defaults to `env`, which uses the native Python collector — correct for a
+Python project, but meaningless for an npm or Cargo one, since it would
+silently diff against whatever unrelated Python happens to be on the
+runner instead of the project you're actually checking. For a non-Python
+project, point `--actual` at a `syft:` source too:
+
+```yaml
+# npm project
+steps:
+  - uses: actions/checkout@v4
+  - run: npm ci
+  - name: Verify installed node_modules matches package-lock.json
+    run: envdiff check --baseline syft:package-lock.json --actual syft:.
+```
+
+```yaml
+# Cargo project — no per-project "installed" state to check against, so
+# compare today's Cargo.lock against a saved baseline instead (same
+# artifact-passing pattern as example 2)
+steps:
+  - uses: actions/checkout@v4
+  - uses: actions/download-artifact@v4
+    with:
+      name: expected-cargo-lock
+  - name: Fail if Cargo.lock drifted from the saved baseline
+    run: envdiff check --baseline syft:expected/Cargo.lock --actual syft:.
+```
+
+Verified against real `npm install`/`cargo add` projects, not just
+described — see `scripts/showcase-node.sh` and `scripts/showcase-rust.sh`.
 
 ## What gets compared
 

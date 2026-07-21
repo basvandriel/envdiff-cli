@@ -7,14 +7,29 @@ import click
 
 from .differ import diff_snapshots
 from .lockfile_sync import check_lockfile_sync
-from .render import render_json, render_lockfile_sync_json, render_lockfile_sync_table, render_table
-from .snapshot import Snapshot, load_lockfile_snapshot, load_snapshot, load_syft_snapshot
+from .render import (
+    render_json,
+    render_lockfile_sync_json,
+    render_lockfile_sync_table,
+    render_table,
+)
+from .snapshot import (
+    Snapshot,
+    load_lockfile_snapshot,
+    load_snapshot,
+    load_syft_snapshot,
+)
 
 _SEVERITY = {"patch": 1, "minor": 2, "major": 3, "unknown": 1}
 _THRESHOLD = {"patch": 1, "minor": 2, "major": 3, "any": 0}
 
 _ENV_OPTIONS = [
-    click.option("--include-env", is_flag=True, default=False, help="Capture environment variables (opt-in, redacted)."),
+    click.option(
+        "--include-env",
+        is_flag=True,
+        default=False,
+        help="Capture environment variables (opt-in, redacted).",
+    ),
     click.option(
         "--env-allow",
         default=None,
@@ -45,7 +60,9 @@ def main() -> None:
 
 
 @main.command()
-@click.option("--label", default="snapshot", show_default=True, help="Label for this snapshot.")
+@click.option(
+    "--label", default="snapshot", show_default=True, help="Label for this snapshot."
+)
 @click.option(
     "--output",
     "-o",
@@ -54,9 +71,13 @@ def main() -> None:
     help="Write the snapshot to a file instead of stdout.",
 )
 @_env_options
-def snapshot(label: str, output: Path | None, include_env: bool, env_allow: str | None) -> None:
+def snapshot(
+    label: str, output: Path | None, include_env: bool, env_allow: str | None
+) -> None:
     """Capture the current environment's installed package versions."""
-    snap = Snapshot.capture(label=label, include_env=include_env, env_allow=_parse_env_allow(env_allow))
+    snap = Snapshot.capture(
+        label=label, include_env=include_env, env_allow=_parse_env_allow(env_allow)
+    )
     text = snap.to_json()
     if output:
         output.write_text(text)
@@ -65,10 +86,14 @@ def snapshot(label: str, output: Path | None, include_env: bool, env_allow: str 
         click.echo(text)
 
 
-def _resolve(source: str, *, include_env: bool = False, env_allow: set[str] | None = None) -> Snapshot:
+def _resolve(
+    source: str, *, include_env: bool = False, env_allow: set[str] | None = None
+) -> Snapshot:
     try:
         if source == "env":
-            return Snapshot.capture(label="env", include_env=include_env, env_allow=env_allow)
+            return Snapshot.capture(
+                label="env", include_env=include_env, env_allow=env_allow
+            )
         if source == "lockfile":
             return load_lockfile_snapshot(Path("uv.lock"))
         if source.startswith("syft:"):
@@ -87,9 +112,17 @@ def _resolve(source: str, *, include_env: bool = False, env_allow: set[str] | No
 @main.command()
 @click.argument("old")
 @click.argument("new")
-@click.option("--format", "fmt", type=click.Choice(["table", "json"]), default="table", show_default=True)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["table", "json"]),
+    default="table",
+    show_default=True,
+)
 @_env_options
-def diff(old: str, new: str, fmt: str, include_env: bool, env_allow: str | None) -> None:
+def diff(
+    old: str, new: str, fmt: str, include_env: bool, env_allow: str | None
+) -> None:
     """Compare two snapshots.
 
     OLD and NEW may each be a snapshot file path, the literal 'lockfile'
@@ -113,7 +146,18 @@ def diff(old: str, new: str, fmt: str, include_env: bool, env_allow: str | None)
     "--baseline",
     default="lockfile",
     show_default=True,
-    help="Baseline to compare the current environment against: 'lockfile' or a snapshot file path.",
+    help="Baseline ('expected') to compare against: 'lockfile', a snapshot file path, or 'syft:<target>'.",
+)
+@click.option(
+    "--actual",
+    default="env",
+    show_default=True,
+    help=(
+        "The 'actual' side to check: 'env' (native Python collector, the running interpreter's "
+        "own venv), a snapshot file path, or 'syft:<target>'. Only 'env' inspects a Python "
+        "environment — for non-Python projects (npm, Cargo, ...) pass a 'syft:<target>' here too, "
+        "since 'env' would otherwise compare against an unrelated Python environment."
+    ),
 )
 @click.option(
     "--fail-on",
@@ -122,17 +166,32 @@ def diff(old: str, new: str, fmt: str, include_env: bool, env_allow: str | None)
     show_default=True,
     help="Minimum version-bump severity that triggers a non-zero exit. Added/removed packages always trigger.",
 )
-@click.option("--format", "fmt", type=click.Choice(["table", "json"]), default="table", show_default=True)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["table", "json"]),
+    default="table",
+    show_default=True,
+)
 @_env_options
-def check(baseline: str, fail_on: str, fmt: str, include_env: bool, env_allow: str | None) -> None:
-    """Compare the current environment against a baseline and exit non-zero on drift.
+def check(
+    baseline: str,
+    actual: str,
+    fail_on: str,
+    fmt: str,
+    include_env: bool,
+    env_allow: str | None,
+) -> None:
+    """Compare an 'actual' environment against a baseline and exit non-zero on drift.
 
-    Intended for CI gating, e.g. `envdiff check --baseline lockfile`.
-    --baseline also accepts 'syft:<target>' to scan a directory/file/image.
+    Intended for CI gating, e.g. `envdiff check --baseline lockfile` (defaults
+    --actual to 'env', the running Python environment). For non-Python
+    ecosystems, both sides need to be 'syft:<target>', e.g.
+    `envdiff check --baseline syft:package-lock.json --actual syft:.`
     """
     allow = _parse_env_allow(env_allow)
     baseline_snap = _resolve(baseline, include_env=include_env, env_allow=allow)
-    current_snap = Snapshot.capture(label="current", include_env=include_env, env_allow=allow)
+    current_snap = _resolve(actual, include_env=include_env, env_allow=allow)
     result = diff_snapshots(baseline_snap, current_snap)
 
     if fmt == "json":
@@ -144,12 +203,18 @@ def check(baseline: str, fail_on: str, fmt: str, include_env: bool, env_allow: s
     triggering = [
         d
         for d in result.packages
-        if d.change in ("added", "removed") or _SEVERITY.get(d.bump or "unknown", 1) >= threshold
+        if d.change in ("added", "removed")
+        or _SEVERITY.get(d.bump or "unknown", 1) >= threshold
     ]
 
     sys.exit(
         1
-        if (triggering or result.python_version_changed or result.platform_changed or result.env_var_diffs)
+        if (
+            triggering
+            or result.python_version_changed
+            or result.platform_changed
+            or result.env_var_diffs
+        )
         else 0
     )
 
@@ -171,7 +236,13 @@ def check(baseline: str, fail_on: str, fmt: str, include_env: bool, env_allow: s
     show_default=True,
     help="Path to uv.lock.",
 )
-@click.option("--format", "fmt", type=click.Choice(["table", "json"]), default="table", show_default=True)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["table", "json"]),
+    default="table",
+    show_default=True,
+)
 def lockfile_sync(pyproject_path: Path, lockfile_path: Path, fmt: str) -> None:
     """Check whether uv.lock's recorded requirements match pyproject.toml.
 
