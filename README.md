@@ -1,10 +1,33 @@
-The problem is that for CI/CD pipelines you get alot of 'envirnoment drift'. This can turn into flaky tests or alot of digging what is actually wrong. Often, dependencies are often not defined clearly.
+# envdiff
+
+[![CI](https://github.com/basvandriel/envdiff-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/basvandriel/envdiff-cli/actions/workflows/ci.yml)
+
+**Environment drift, caught before it becomes a flaky test or a 2am incident.**
+
+`envdiff` snapshots dependency state — installed packages, lockfiles, runtime
+version, platform, even opt-in environment variables — and diffs two
+snapshots against each other. Drift shows up as a readable report and a
+CI-gateable exit code, instead of a mystery failure someone has to dig into
+by hand.
+
+## Motivation
+
+CI/CD pipelines accumulate "environment drift": the gap between what a
+project *declares* it depends on and what's *actually* installed wherever
+it runs. A dependency gets bumped locally but the lockfile never gets
+regenerated. A CI runner resolves a floating version differently than a
+laptop did yesterday. A deploy environment quietly diverges from the one
+that was tested. None of this shows up as an error — it shows up as a test
+that's flaky for no visible reason, or a production bug that "works on my
+machine."
+
+The dependencies causing this are often not pinned or verified clearly
+enough for anyone to notice before it costs debugging time. `envdiff`
+doesn't try to prevent drift (that's what hermetic builds and lockfiles are
+for) — it makes drift *visible and gateable*, so it's caught at a CI step
+instead of during an incident retro.
 
 ## What envdiff does
-
-`envdiff` snapshots dependency state and diffs it, so drift shows up as a
-readable report and a CI-gateable exit code instead of a mystery test
-failure.
 
 ```
 envdiff snapshot [--label NAME] [-o FILE] [--include-env] [--env-allow NAMES]
@@ -19,7 +42,110 @@ envdiff lockfile-sync [--pyproject FILE] [--lockfile FILE]
 - `lockfile` — parse `./uv.lock` directly (fast, no external tools)
 - `syft:<target>` — scan a directory, file, or image via [syft](https://github.com/anchore/syft) (`syft` must be on `PATH`); works for any ecosystem syft supports (npm, cargo, gem, go, apt/dpkg/rpm, ...), not just Python
 
-Exit codes: `0` no drift, `1` drift detected, `2` usage/collection error (missing file, `syft` not installed, etc.) — safe to use `envdiff check` directly as a CI gate step.
+Exit codes: `0` no drift, `1` drift detected, `2` usage/collection error
+(missing file, `syft` not installed, etc.) — safe to use `envdiff check`
+directly as a CI gate step.
+
+## Installation
+
+Not published to a package index yet. Install straight from the repo with `uv`:
+
+```bash
+uv tool install git+https://github.com/basvandriel/envdiff-cli
+```
+
+Or, working inside a checkout:
+
+```bash
+git clone https://github.com/basvandriel/envdiff-cli
+cd envdiff-cli && uv sync
+uv run envdiff --help
+```
+
+## Usage guide
+
+### Everyday commands
+
+```bash
+# Take a labeled snapshot of the current environment
+envdiff snapshot --label local -o local.json
+
+# Compare two snapshots (or 'env'/'lockfile'/'syft:target' as shorthand sources)
+envdiff diff local.json ci.json
+envdiff diff env lockfile
+
+# Does pyproject.toml still agree with what uv.lock actually recorded?
+envdiff lockfile-sync
+```
+
+### Comparing expected vs. actual in CI
+
+The core CI use case is: **"expected" is what the project declares (a
+lockfile, or a snapshot taken earlier), "actual" is what's really there
+right now.** `envdiff check` is built to gate a pipeline step on the
+difference.
+
+**1. Single job — is this environment what the lockfile says it should be?**
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  drift-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - run: uv sync
+
+      # expected: pyproject.toml's constraints == what uv.lock resolved
+      - name: Verify lockfile is in sync with pyproject.toml
+        run: uv run envdiff lockfile-sync
+
+      # expected: uv.lock's resolved versions == what's actually installed
+      - name: Verify installed environment matches the lockfile
+        run: uv run envdiff check --baseline lockfile --fail-on any
+```
+
+Both steps fail the job (non-zero exit) the moment either kind of drift
+shows up, with the diff table printed right there in the CI log.
+
+**2. Across stages — did the deploy environment drift from the one that was built and tested?**
+
+This is the "expected vs. actual across pipeline stages" case from the
+original problem: capture the *expected* environment once, hand it forward
+as a build artifact, and diff the *actual* environment against it later —
+catching drift between build and deploy, not just within one job.
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync
+      - name: Record the expected environment
+        run: uv run envdiff snapshot --label expected -o expected.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: expected-env
+          path: expected.json
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync
+      - uses: actions/download-artifact@v4
+        with:
+          name: expected-env
+      - name: Fail if the deploy environment drifted from what was built
+        run: uv run envdiff check --baseline expected.json --fail-on major
+```
+
+Swap `--baseline expected.json` for `--baseline syft:some-image:tag` to
+compare against a built container image instead of a snapshot file — the
+same "expected vs. actual" pattern works there too.
 
 ## What gets compared
 
