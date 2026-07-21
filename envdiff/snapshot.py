@@ -95,10 +95,20 @@ def _resolve_lockfile_packages(data: dict) -> dict[str, PackageInfo]:
         }
 
     included: dict[str, PackageInfo] = {}
-    if "version" in root:
+    # A `virtual` root (uv init's default for an app, no [build-system]) is
+    # never actually pip-installed into its own venv — only `editable` roots
+    # (a real build-system present) are. Expecting the virtual root itself to
+    # be "installed" would be a permanent false-positive "removed" drift.
+    if "editable" in root.get("source", {}) and "version" in root:
         included[_normalize(root["name"])] = PackageInfo(name=root["name"], version=root["version"])
 
+    # `dependencies` covers the main dependency graph; `dev-dependencies` is a
+    # separate table (group name -> deps) that `uv sync` also installs by
+    # default, so it has to be walked too or dev-only tools show up as
+    # false-positive "added" drift.
     queue = list(root.get("dependencies", []))
+    for group_deps in root.get("dev-dependencies", {}).values():
+        queue.extend(group_deps)
     visited: set[str] = set()
 
     while queue:

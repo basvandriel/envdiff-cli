@@ -45,6 +45,29 @@ def _resolve_uv_lock_artifacts(artifacts: list[dict]) -> dict[str, PackageInfo]:
     scanning uv.lock directly reports every locked package unconditionally —
     including ones that don't apply on the current platform. We have to
     re-apply the same marker evaluation we use for the native TOML path.
+
+    Known gap, unfixable from here: syft's uv.lock cataloger doesn't expose
+    `[package.dev-dependencies]` at all — not even as raw metadata the way it
+    does for markers. So a project with a `dev` dependency group (pytest,
+    etc.) will always show those packages as false-positive "removed" drift
+    when comparing a real installed environment against `syft:uv.lock`,
+    because the data needed to include them isn't in syft's output to begin
+    with. The native lockfile path (snapshot.py) doesn't have this problem
+    since it reads dev-dependencies directly from the TOML.
+
+    Further gap: uv.lock distinguishes a root project that's actually
+    pip-installed into its own venv (`source = { editable = "." }`, has a
+    [build-system]) from one that isn't (`source = { virtual = "." }`,
+    `uv init`'s default for an app) — only the former should ever be expected
+    as "installed". Syft's JSON collapses both into the same
+    `metadata.index == "."`, with no way to tell them apart. We default to
+    treating the root as *not* installed (matching the more common `uv init`
+    app case) rather than always including it, since always-including would
+    permanently misreport every non-packaged project's own root as "removed"
+    drift. The tradeoff: a genuinely packaged/editable project (like this
+    one) scanned via `syft:uv.lock` will show its own root as false-positive
+    "added" — use the native `lockfile` source for that case instead, since
+    it reads the TOML directly and gets this right either way.
     """
     by_name = {_normalize(a["name"]): a for a in artifacts}
 
@@ -67,11 +90,7 @@ def _resolve_uv_lock_artifacts(artifacts: list[dict]) -> dict[str, PackageInfo]:
             if a.get("name") and a.get("version")
         }
 
-    included: dict[str, PackageInfo] = {
-        _normalize(root["name"]): PackageInfo(
-            name=root["name"], version=root["version"], ecosystem=root.get("type", "python")
-        )
-    }
+    included: dict[str, PackageInfo] = {}
 
     queue = list(root.get("metadata", {}).get("dependencies") or [])
     visited: set[str] = set()

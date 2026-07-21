@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run unit tests
+        run: uv run pytest -v
+
+  e2e:
+    name: End-to-end (with syft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Install syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- -b /usr/local/bin
+
+      - name: Run full test suite (native + syft-backed tests)
+        run: uv run pytest -v
+
+      - name: Smoke test real CLI commands against this repo
+        run: |
+          set -e
+          # Native path: full drift check, including dev-dependencies (uv.lock's
+          # dev-dependency group isn't visible to syft's cataloger, so this
+          # specific check has to stay on the native lockfile parser).
+          uv run envdiff check --baseline lockfile
+          uv run envdiff lockfile-sync
+          # syft path: self-diff proves the syft integration runs end-to-end
+          # in a real CI environment (subprocess call, JSON parsing, CLI
+          # wiring) without depending on dev-dependency visibility.
+          uv run envdiff diff syft:.venv syft:.venv
+
+  showcase-python:
+    name: Showcase - multiple Python project scenarios
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install envdiff itself
+        run: uv sync
+
+      - name: Install syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- -b /usr/local/bin
+
+      - name: Put envdiff on PATH as a standalone command
+        run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run showcase across real, freshly-built Python/uv projects
+        run: bash scripts/showcase-python.sh
