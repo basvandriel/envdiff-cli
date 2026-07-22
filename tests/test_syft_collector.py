@@ -77,3 +77,31 @@ def test_real_npm_install_detected_without_lockfile(tmp_path: Path) -> None:
     assert "lodash" in by_name
     assert by_name["lodash"].version == "4.17.21"
     assert by_name["lodash"].ecosystem == "npm"
+
+
+@requires_syft
+@requires_npm
+def test_installed_state_wins_over_stale_lockfile_in_same_directory(tmp_path: Path) -> None:
+    # Regression test: a directory can contain both a lockfile and its real
+    # installed state (package-lock.json alongside node_modules) — syft
+    # reports both as separate artifacts for the same package. If someone
+    # edits the lockfile without reinstalling, a naive dedup could silently
+    # report the (stale, wrong) lockfile version instead of what's actually
+    # installed — which would break "directory scan == actual state" for
+    # every real npm project, since node_modules and package-lock.json
+    # always sit in the same directory.
+    subprocess.run(["npm", "init", "-y"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(
+        ["npm", "install", "lodash@4.17.21", "--silent"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+
+    lock_path = tmp_path / "package-lock.json"
+    lock_path.write_text(lock_path.read_text().replace("4.17.21", "4.99.0"))
+
+    packages = collect_from_target(str(tmp_path))
+    by_name = {p.name.lower(): p for p in packages}
+
+    assert by_name["lodash"].version == "4.17.21"

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
-from conftest import requires_syft, write_node_lockfile
+from conftest import requires_npm, requires_syft, write_node_lockfile
 
 from envdiff.cli import main
 
@@ -172,3 +174,44 @@ def test_check_actual_option_gates_on_non_python_source(tmp_path: Path) -> None:
         ["check", "--expected", f"syft:{expected_dir}", "--actual", f"syft:{actual_dir}"],
     )
     assert drift_result.exit_code == 1
+
+
+@requires_syft
+@requires_npm
+def test_check_auto_detects_npm_project_with_no_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subprocess.run(["npm", "init", "-y"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(
+        ["npm", "install", "lodash@4.17.21", "--silent"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    runner = CliRunner()
+    clean_result = runner.invoke(main, ["check"])
+    assert clean_result.exit_code == 0
+
+    # Edit the lockfile only (not node_modules) — simulates someone bumping
+    # the declared/locked version without actually reinstalling, which is
+    # exactly the "expected" (lockfile) vs "actual" (installed) drift this
+    # auto-detected default is supposed to catch.
+    lock_path = tmp_path / "package-lock.json"
+    lock_path.write_text(lock_path.read_text().replace("4.17.21", "4.99.0"))
+
+    drift_result = runner.invoke(main, ["check"])
+    assert drift_result.exit_code == 1
+
+
+def test_check_auto_detect_cargo_only_exits_two_with_helpful_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Cargo.lock").write_text("")
+    monkeypatch.chdir(tmp_path)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["check"])
+    assert result.exit_code == 2
+    assert "Cargo.lock" in result.output

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import click
 
+from .detect import AmbiguousEcosystemError, detect_check_defaults
 from .differ import diff_snapshots
 from .lockfile_sync import check_lockfile_sync
 from .render import (
@@ -144,19 +145,22 @@ def diff(
 @main.command()
 @click.option(
     "--expected",
-    default="lockfile",
-    show_default=True,
-    help="Expected state to compare against: 'lockfile', a snapshot file path, or 'syft:<target>'.",
+    default=None,
+    help=(
+        "Expected state to compare against: 'lockfile', a snapshot file path, or 'syft:<target>'. "
+        "Auto-detected from the current directory when omitted (see --actual)."
+    ),
 )
 @click.option(
     "--actual",
-    default="env",
-    show_default=True,
+    default=None,
     help=(
-        "The 'actual' side to check: 'env' (native Python collector, the running interpreter's "
-        "own venv), a snapshot file path, or 'syft:<target>'. Only 'env' inspects a Python "
-        "environment — for non-Python projects (npm, Cargo, ...) pass a 'syft:<target>' here too, "
-        "since 'env' would otherwise compare against an unrelated Python environment."
+        "The 'actual' side to check: 'env' (native Python collector), a snapshot file path, or "
+        "'syft:<target>'. Auto-detected from the current directory when omitted: a uv.lock "
+        "defaults to --expected=lockfile --actual=env (native, unchanged); a package-lock.json "
+        "(no uv.lock) defaults to syft: on both sides so npm projects work with zero flags too. "
+        "A Cargo.lock alone has no sensible auto-default (Rust has no separate 'installed' "
+        "state) and raises asking for both to be passed explicitly."
     ),
 )
 @click.option(
@@ -175,8 +179,8 @@ def diff(
 )
 @_env_options
 def check(
-    expected: str,
-    actual: str,
+    expected: str | None,
+    actual: str | None,
     fail_on: str,
     fmt: str,
     include_env: bool,
@@ -184,11 +188,20 @@ def check(
 ) -> None:
     """Compare an 'actual' environment against an 'expected' one and exit non-zero on drift.
 
-    Intended for CI gating, e.g. `envdiff check --expected lockfile` (defaults
-    --actual to 'env', the running Python environment). For non-Python
-    ecosystems, both sides need to be 'syft:<target>', e.g.
-    `envdiff check --expected syft:package-lock.json --actual syft:.`
+    Intended for CI gating. With no flags, auto-detects the ecosystem from
+    the current directory (uv.lock -> native Python check; package-lock.json
+    -> syft on both sides). Pass --expected/--actual explicitly to override,
+    e.g. for Cargo (`--expected syft:<saved Cargo.lock> --actual syft:.`) or
+    to compare against a saved snapshot instead of the live environment.
     """
+    if expected is None or actual is None:
+        try:
+            detected_expected, detected_actual = detect_check_defaults(Path.cwd())
+        except AmbiguousEcosystemError as e:
+            raise CollectionError(str(e)) from e
+        expected = expected or detected_expected
+        actual = actual or detected_actual
+
     allow = _parse_env_allow(env_allow)
     expected_snap = _resolve(expected, include_env=include_env, env_allow=allow)
     current_snap = _resolve(actual, include_env=include_env, env_allow=allow)

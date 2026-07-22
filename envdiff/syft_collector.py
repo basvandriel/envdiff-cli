@@ -128,13 +128,17 @@ def _resolve_uv_lock_artifacts(artifacts: list[dict]) -> dict[str, PackageInfo]:
     return included
 
 
+def _is_lock_entry(metadata_type: str) -> bool:
+    return metadata_type.endswith("-lock-entry")
+
+
 def collect_from_target(target: str) -> list[PackageInfo]:
     """Collect packages from a directory, file, or image reference via syft.
 
     For uv.lock scans specifically, this applies the same PEP 508 marker
     evaluation as the native lockfile parser (see snapshot.py) — syft records
     markers as metadata but doesn't act on them. Other ecosystems are
-    reported as syft finds them, unconditionally.
+    reported as syft finds them, unconditionally — with one exception below.
     """
     data = _run_syft(target)
     artifacts = data.get("artifacts", [])
@@ -144,12 +148,32 @@ def collect_from_target(target: str) -> list[PackageInfo]:
         packages = _resolve_uv_lock_artifacts(artifacts)
         return sorted(packages.values(), key=lambda p: p.name.lower())
 
-    seen: dict[str, PackageInfo] = {}
+    # A directory can contain both a lockfile and its real installed state
+    # (e.g. package-lock.json alongside node_modules) — syft reports both as
+    # separate artifacts for the same package, potentially with different
+    # versions if someone edited the lockfile without reinstalling. When
+    # that happens, prefer the "installed" reading: it's the more precise
+    # ground truth for what a directory scan represents as "actual" state.
+    # Verified this collision is real: editing package-lock.json alone (not
+    # node_modules) makes syft return two lodash artifacts for one scan.
+    seen: dict[str, tuple[PackageInfo, str]] = {}
     for a in artifacts:
         name = a.get("name")
         version = a.get("version")
         if not name or not version:
             continue
-        seen[_normalize(name)] = PackageInfo(name=name, version=version, ecosystem=a.get("type", "unknown"))
 
-    return sorted(seen.values(), key=lambda p: p.name.lower())
+        key = _normalize(name)
+        metadata_type = a.get("metadataType", "")
+
+        if key in seen:
+            _, existing_type = seen[key]
+            if _is_lock_entry(metadata_type) and not _is_lock_entry(existing_type):
+                continue
+
+        seen[key] = (
+            PackageInfo(name=name, version=version, ecosystem=a.get("type", "unknown")),
+            metadata_type,
+        )
+
+    return sorted((pkg for pkg, _ in seen.values()), key=lambda p: p.name.lower())
